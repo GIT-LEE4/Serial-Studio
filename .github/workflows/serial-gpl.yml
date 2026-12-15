@@ -1,0 +1,59 @@
+name: Serial Studio 4.2.3 GPL Windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - name: Checkout official 4.2.3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: Serial-Studio/Serial-Studio
+          ref: refs/tags/v4.2.3
+          persist-credentials: false
+
+      - name: Install open-source Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.11.2'
+          arch: win64_msvc2022_64
+          modules: 'qt5compat qtconnectivity qtserialport qtwebsockets qtshadertools qtquick3d qtgraphs'
+          aqtversion: '>=3.3.0'
+          cache: false
+
+      - name: Set up Visual Studio x64
+        uses: TheMrMilchmann/setup-msvc-dev@368ef7d1ee4d1171b31d4a7f67f4d954f903f5a9
+        with:
+          arch: x64
+
+      - name: Select Visual Studio LLVM
+        run: Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:VCINSTALLDIR 'Tools/Llvm/x64/bin')
+      - name: Configure GPL only
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_C_COMPILER=clang-cl
+          -DBUILD_GPL3=ON -DBUILD_COMMERCIAL=OFF
+          -DWITH_WEBENGINE=OFF -DENABLE_GRPC=OFF
+          -DSS_USE_MIMALLOC=OFF -DSS_REQUIRE_ICON_ART=OFF
+          -DSS_BUILD_TESTS=OFF -DSS_INAPP_TESTS=OFF
+      - name: Compile
+        run: cmake --build build --config Release --parallel 3
+      - name: Deploy Qt and check files
+        run: |
+          cmake --install build --config Release --prefix "$env:GITHUB_WORKSPACE/portable"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($name in 'Serial-Studio-GPL3.exe','Qt6Core.dll','Qt6SerialPort.dll','qwindows.dll') {
+            if (!(Get-ChildItem portable -Recurse -Filter $name)) { throw "Missing $name" }
+          }
+          Copy-Item LICENSE* portable/ -Recurse -Force
+      - name: Upload portable package
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: Serial-Studio-4.2.3-GPL-Win64
+          path: portable/
+          if-no-files-found: error
+          retention-days: 7
